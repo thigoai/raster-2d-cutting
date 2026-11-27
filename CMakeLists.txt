@@ -14,6 +14,7 @@ add_executable(empacotador
     src/grid.cpp
     src/molde.cpp
     src/empacotador.cpp
+    src/genetico.cpp
     src/conversor.cpp
     src/io.cpp
 )

@@ -43,7 +43,7 @@ void fixar_peca(Grid& folha, const Grid& peca, int pos_x, int pos_y, int id_mold
     }
 }
 
-void alocar_componente(Grid& folha, const Componente& comp, int& comprimento_usado) {
+Ponto alocar_componente(Grid& folha, const Componente& comp, int& comprimento_usado) {
     int pos_x = folha.get_largura() - comp.grid.get_largura();
     int pos_y = comprimento_usado;
 
@@ -77,4 +77,5 @@ void alocar_componente(Grid& folha, const Componente& comp, int& comprimento_usa
 
     fixar_peca(folha, comp.grid, pos_x, pos_y, comp.id_molde);
     comprimento_usado = std::max(comprimento_usado, pos_y + comp.grid.get_comprimento());
+    return Ponto{static_cast<double>(pos_x), static_cast<double>(pos_y)};
 }
