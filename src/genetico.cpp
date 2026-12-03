@@ -61,41 +61,47 @@ std::pair<int, int> selecionar_pais(const std::vector<Solucao>& populacao, std::
     return {pai1, pai2};
 }
 
-std::vector<int> cruzamento_ox(const std::vector<int>& pai1, const std::vector<int>& pai2, std::mt19937& rng) {
-    const int n = static_cast<int>(pai1.size());
-    if (n < 2) return pai1;
+std::pair<std::vector<int>, std::vector<int>> cruzamento(const std::vector<int>& pai1, const std::vector<int>& pai2,
+                                                         std::mt19937& rng) {
+    const int tamanho = static_cast<int>(pai1.size());
+    const int tam_trecho = tamanho / 3;
+    if (tam_trecho == 0) return {pai1, pai2};
 
-    std::uniform_int_distribution<int> posicao(0, n - 1);
-    int a = posicao(rng);
-    int b = posicao(rng);
-    if (a > b) std::swap(a, b);
+    std::uniform_int_distribution<int> dist(0, tamanho - tam_trecho);
+    const int inicio = dist(rng);
+    const int fim = inicio + tam_trecho;
 
-    std::vector<int> filho(n, -1);
-    std::vector<bool> usado(n, false);           // genes são índices 0..n-1
+    auto montar_filho = [&](const std::vector<int>& principal, const std::vector<int>& outro) {
+        std::vector<int> filho;
+        filho.reserve(tamanho);
+        std::vector<bool> usado(tamanho, false);
+        auto adicionar = [&](int gene) {
+            if (!usado[gene]) {
+                usado[gene] = true;
+                filho.push_back(gene);
+            }
+        };
 
-    // 1. Trecho [a, b] vem de pai1
-    for (int i = a; i <= b; ++i) {
-        filho[i] = pai1[i];
-        usado[pai1[i]] = true;
-    }
+        for (int i = inicio; i < fim; ++i) adicionar(principal[i]); 
+        for (int i = inicio; i < fim; ++i) adicionar(outro[i]);   
+        for (int gene : principal) adicionar(gene);           
+        return filho;
+    };
 
-    // 2. Demais posições (a partir de b+1, circulando) recebem os genes de pai2
-    //    que ainda não estão no filho, na ordem em que aparecem em pai2 a partir de b+1
-    int k = (b + 1) % n;
-    for (int j = 0; j < n; ++j) {
-        const int gene = pai2[(b + 1 + j) % n];
-        if (usado[gene]) continue;
-        filho[k] = gene;
-        k = (k + 1) % n;
-    }
-    return filho;
+    return {montar_filho(pai1, pai2), montar_filho(pai2, pai1)};
 }
 
-void mutacao_troca(std::vector<int>& ordem, std::mt19937& rng) {
+void mutacao_inversao(std::vector<int>& ordem, std::mt19937& rng) {
     if (ordem.size() < 2) return;
-    std::uniform_int_distribution<size_t> posicao(0, ordem.size() - 1);
-    const size_t i = posicao(rng);
-    size_t j = posicao(rng);
-    while (j == i) j = posicao(rng);
-    std::swap(ordem[i], ordem[j]);
+
+    std::uniform_int_distribution<size_t> dist(0, ordem.size() - 1);
+    
+    size_t idx1 = dist(rng);
+    size_t idx2 = dist(rng);
+
+    if (idx1 > idx2) {
+        std::swap(idx1, idx2);
+    }
+
+    std::reverse(ordem.begin() + idx1, ordem.begin() + idx2 + 1);
 }

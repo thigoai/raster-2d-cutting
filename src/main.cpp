@@ -8,6 +8,7 @@
 #include <chrono>
 #include <filesystem>
 #include <utility>
+#include <numeric>
 
 #include "grid.h"
 #include "molde.h"
@@ -139,9 +140,10 @@ std::string tabela_markdown(const std::vector<Resultado>& resultados) {
 
 struct ParametrosGenetico {
     int tamanho_populacao = 30;
-    int geracoes = 50;
     double taxa_cruzamento = 0.9;  // probabilidade de um par de pais ser cruzado
     double taxa_mutacao = 0.1;     // probabilidade de cada filho sofrer uma troca
+    int elite = 2;                 // melhores indivíduos copiados intactos para a próxima geração
+    int max_estagnacao = 30;       // para se passar tantas gerações seguidas sem melhorar o melhor indivíduo
     unsigned semente = 42;         // semente fixa para resultados reproduzíveis
 };
 
@@ -153,7 +155,15 @@ void genetico(std::vector<Solucao>& populacao, const std::vector<Componente>& pe
     std::vector<Solucao> nova_populacao;
     nova_populacao.reserve(populacao.size());
 
-    //elitismo
+    // Elitismo: os `params.elite` indivíduos de menor comprimento passam direto
+    const size_t n_elite = std::min(populacao.size(), static_cast<size_t>(std::max(0, params.elite)));
+    if (n_elite > 0) {
+        std::vector<size_t> indices(populacao.size());
+        std::iota(indices.begin(), indices.end(), 0);
+        std::partial_sort(indices.begin(), indices.begin() + n_elite, indices.end(),
+                          [&](size_t a, size_t b) { return populacao[a].comprimento < populacao[b].comprimento; });
+        for (size_t k = 0; k < n_elite; ++k) nova_populacao.push_back(populacao[indices[k]]);
+    }
 
     while (nova_populacao.size() < populacao.size()) {
         const auto [i_pai1, i_pai2] = selecionar_pais(populacao, rng);
@@ -162,14 +172,20 @@ void genetico(std::vector<Solucao>& populacao, const std::vector<Componente>& pe
 
         // Cruzamento
         const bool cruzou = sorteio(rng) < params.taxa_cruzamento;
-        std::vector<int> ordem1 = cruzou ? cruzamento_ox(pai1.ordem, pai2.ordem, rng) : pai1.ordem;
-        std::vector<int> ordem2 = cruzou ? cruzamento_ox(pai2.ordem, pai1.ordem, rng) : pai2.ordem;
+        std::vector<int> ordem1 = pai1.ordem;
+        std::vector<int> ordem2 = pai2.ordem;
+        if (cruzou) {
+            // Os dois filhos (pai1_sub e pai2_sub) vêm de uma única chamada
+            auto [filho1, filho2] = cruzamento(pai1.ordem, pai2.ordem, rng);
+            ordem1 = std::move(filho1);
+            ordem2 = std::move(filho2);
+        }
 
         // Mutação
         const bool mutou1 = sorteio(rng) < params.taxa_mutacao;
         const bool mutou2 = sorteio(rng) < params.taxa_mutacao;
-        if (mutou1) mutacao_troca(ordem1, rng);
-        if (mutou2) mutacao_troca(ordem2, rng);
+        if (mutou1) mutacao_inversao(ordem1, rng);
+        if (mutou2) mutacao_inversao(ordem2, rng);
 
         // Filho idêntico ao pai é reaproveitado sem reempacotar
         nova_populacao.push_back((cruzou || mutou1) ? construir_solucao(pecas, ordem1, largura_folha) : pai1);
@@ -189,10 +205,8 @@ std::vector<Componente> aplicar_ordem(const std::vector<Componente>& pecas, cons
     return ordenadas;
 }
 
-// Executa o algoritmo genético e devolve a melhor solução encontrada em todas as gerações.
-// Não lê nem escreve arquivos.
-Solucao inicio_genetico(const std::vector<Componente>& pecas, int largura_folha,
-                        const ParametrosGenetico& params, std::mt19937& rng) {
+Solucao inicio_genetico(const std::vector<Componente>& pecas, int largura_folha, int comprimento_alvo,
+                        const ParametrosGenetico& params, std::mt19937& rng, long long& geracoes) {
     const int tamanho = std::max(1, params.tamanho_populacao);
     std::vector<Solucao> populacao = gerar_populacao(pecas, tamanho, largura_folha, rng);
 
@@ -201,13 +215,20 @@ Solucao inicio_genetico(const std::vector<Componente>& pecas, int largura_folha,
     };
     Solucao melhor = *std::min_element(populacao.begin(), populacao.end(), menor_comprimento);
 
-    for (int g = 0; g < params.geracoes; ++g) {
+    geracoes = 0;
+    int sem_melhora = 0;
+    while (melhor.comprimento > comprimento_alvo && sem_melhora < params.max_estagnacao) {
         genetico(populacao, pecas, largura_folha, params, rng);
-        if (populacao.empty()) break;
+        ++geracoes;
 
         const Solucao& melhor_geracao =
             *std::min_element(populacao.begin(), populacao.end(), menor_comprimento);
-        if (melhor_geracao.comprimento < melhor.comprimento) melhor = melhor_geracao;
+        if (melhor_geracao.comprimento < melhor.comprimento) {
+            melhor = melhor_geracao;
+            sem_melhora = 0;
+        } else {
+            ++sem_melhora;
+        }
     }
     return melhor;
 }
@@ -267,7 +288,12 @@ int main(int argc, char* argv[]) {
         std::mt19937 rng(params_ag.semente);
 
         const auto inicio_ag = std::chrono::steady_clock::now();
-        const Solucao melhor = inicio_genetico(inst.pecas, inst.largura_folha_grid, params_ag, rng);
+        long long geracoes = 0;
+        const Solucao melhor = inicio_genetico(inst.pecas, inst.largura_folha_grid, layout.comprimento,
+                                               params_ag, rng, geracoes);
+        std::cout << "  genetico: " << (melhor.comprimento <= layout.comprimento ? "alvo atingido" : "parou por estagnacao")
+                  << " (alvo " << layout.comprimento << ", obtido " << melhor.comprimento
+                  << ", " << geracoes << " geracoes)" << std::endl;
         const Layout layout_ag = executar_instancia(aplicar_ordem(inst.pecas, melhor.ordem),
                                                     inst.largura_folha_grid);
         const auto fim_ag = std::chrono::steady_clock::now();
