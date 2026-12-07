@@ -149,48 +149,70 @@ struct ParametrosGenetico {
 
 // Uma geração: substitui `populacao` por filhos gerados por seleção, cruzamento e mutação
 void genetico(std::vector<Solucao>& populacao, const std::vector<Componente>& pecas,
-              int largura_folha, const ParametrosGenetico& params, std::mt19937& rng){
+              int largura_folha, const ParametrosGenetico& params, std::mt19937& rng) {
     std::uniform_real_distribution<double> sorteio(0.0, 1.0);
 
-    std::vector<Solucao> nova_populacao;
-    nova_populacao.reserve(populacao.size());
+    const size_t tam_pop = populacao.size();
+    std::vector<Solucao> nova_populacao(tam_pop);
+    std::vector<bool> precisa_avaliar(tam_pop, false);
+    size_t pos = 0;
 
-    // Elitismo: os `params.elite` indivíduos de menor comprimento passam direto
-    const size_t n_elite = std::min(populacao.size(), static_cast<size_t>(std::max(0, params.elite)));
+    // Elitismo
+    const size_t n_elite = std::min(tam_pop, static_cast<size_t>(std::max(0, params.elite)));
     if (n_elite > 0) {
-        std::vector<size_t> indices(populacao.size());
+        std::vector<size_t> indices(tam_pop);
         std::iota(indices.begin(), indices.end(), 0);
         std::partial_sort(indices.begin(), indices.begin() + n_elite, indices.end(),
                           [&](size_t a, size_t b) { return populacao[a].comprimento < populacao[b].comprimento; });
-        for (size_t k = 0; k < n_elite; ++k) nova_populacao.push_back(populacao[indices[k]]);
+        for (size_t k = 0; k < n_elite; ++k) {
+            nova_populacao[pos++] = populacao[indices[k]];
+        }
     }
 
-    while (nova_populacao.size() < populacao.size()) {
+    // Seleção, cruzamento e mutação (sequencial para manter reprodutibilidade do rng)
+    while (pos < tam_pop) {
         const auto [i_pai1, i_pai2] = selecionar_pais(populacao, rng);
         const Solucao& pai1 = populacao[i_pai1];
         const Solucao& pai2 = populacao[i_pai2];
 
-        // Cruzamento
         const bool cruzou = sorteio(rng) < params.taxa_cruzamento;
         std::vector<int> ordem1 = pai1.ordem;
         std::vector<int> ordem2 = pai2.ordem;
         if (cruzou) {
-            // Os dois filhos (pai1_sub e pai2_sub) vêm de uma única chamada
             auto [filho1, filho2] = cruzamento(pai1.ordem, pai2.ordem, rng);
             ordem1 = std::move(filho1);
             ordem2 = std::move(filho2);
         }
 
-        // Mutação
         const bool mutou1 = sorteio(rng) < params.taxa_mutacao;
         const bool mutou2 = sorteio(rng) < params.taxa_mutacao;
         if (mutou1) mutacao_inversao(ordem1, rng);
         if (mutou2) mutacao_inversao(ordem2, rng);
 
-        // Filho idêntico ao pai é reaproveitado sem reempacotar
-        nova_populacao.push_back((cruzou || mutou1) ? construir_solucao(pecas, ordem1, largura_folha) : pai1);
-        if (nova_populacao.size() < populacao.size()) {
-            nova_populacao.push_back((cruzou || mutou2) ? construir_solucao(pecas, ordem2, largura_folha) : pai2);
+        if (cruzou || mutou1) {
+            nova_populacao[pos].ordem = std::move(ordem1);
+            precisa_avaliar[pos] = true;
+        } else {
+            nova_populacao[pos] = pai1;
+        }
+        ++pos;
+
+        if (pos < tam_pop) {
+            if (cruzou || mutou2) {
+                nova_populacao[pos].ordem = std::move(ordem2);
+                precisa_avaliar[pos] = true;
+            } else {
+                nova_populacao[pos] = pai2;
+            }
+            ++pos;
+        }
+    }
+
+    // Avaliação paralela apenas dos filhos modificados
+    #pragma omp parallel for schedule(dynamic)
+    for (size_t k = n_elite; k < tam_pop; ++k) {
+        if (precisa_avaliar[k]) {
+            nova_populacao[k] = construir_solucao(pecas, nova_populacao[k].ordem, largura_folha);
         }
     }
 
@@ -217,7 +239,7 @@ Solucao inicio_genetico(const std::vector<Componente>& pecas, int largura_folha,
 
     geracoes = 0;
     int sem_melhora = 0;
-    while (melhor.comprimento > comprimento_alvo && sem_melhora < params.max_estagnacao) {
+    while (sem_melhora < params.max_estagnacao) {
         genetico(populacao, pecas, largura_folha, params, rng);
         ++geracoes;
 
