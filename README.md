@@ -1,8 +1,10 @@
 # raster-2d-cutting
 
-Heurística construtiva em dois estágios e Algoritmo Genético em **C++** para o problema de Corte Bidimensional Irregular (*Irregular Strip Packing Problem*).
+Heurística construtiva em dois estágios e Algoritmo Genético para o problema de Corte Bidimensional Irregular (*Irregular Strip Packing Problem*).
 
 As peças são rasterizadas em uma grade binária (*raster*) e alocadas na folha pelo método *bottom-left* em dois estágios (primeiro pelo retângulo envolvente e, em seguida, pelo polígono real). O Algoritmo Genético busca permutações de ordenação das peças que minimizem o comprimento total utilizado da folha.
+
+![](outputs/layout_shirts.png)
 
 ## Requisitos
 
