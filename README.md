@@ -1,7 +1,8 @@
 # raster-2d-cutting
 
-Heurística construtiva em **C++** para o problema de Corte de Estoque Bidimensional Irregular.
-As peças são rasterizadas em uma grade e alocadas na folha em ordem decrescente de área do retângulo envolvente.
+Heurística construtiva em dois estágios e Algoritmo Genético em **C++** para o problema de Corte Bidimensional Irregular (*Irregular Strip Packing Problem*).
+
+As peças são rasterizadas em uma grade binária (*raster*) e alocadas na folha pelo método *bottom-left* em dois estágios (primeiro pelo retângulo envolvente e, em seguida, pelo polígono real). O Algoritmo Genético busca permutações de ordenação das peças que minimizem o comprimento total utilizado da folha.
 
 ## Requisitos
 
@@ -25,31 +26,50 @@ shirts   = 10  40     # <instancia> = <escala> <largura_folha_real>
 trousers = 10  79
 swim     = 0.1 5752
 ```
+### Modo interativo
+
+Permite escolher uma instância específica (ou todas) e definir o número de execuções do Algoritmo Genético:
 
 ```bash
-./build/empacotador [caminho_config]
+./build/empacotador
+```
+
+### Modo direto
+
+```bash
+./build/empacotador [caminho_config] [instancia|todas] [num_execucoes]
 ```
 
 O programa imprime uma tabela markdown (também salva em `outputs/resultados.md`) com total de peças alocadas, comprimento na grelha, comprimento real (C_L), eficiência do layout e tempo de execução de cada instância, e gera as imagens `outputs/layout_<instancia>.png`.
 
 ## Estrutura
 
-```
+```text
 .
 ├── CMakeLists.txt
-├── dataset            # Instâncias
-│   ├── shirts.txt
-│   ├── swim.txt
-│   └── trousers.txt
-├── include 
-│   ├── empacotador.h
-│   ├── grid.h
-│   └── molde.h
 ├── README.md
-└── src
+├── config/
+│   └── config.txt
+├── dataset/
+│   ├── a_simples.txt
+│   ├── shirts.txt
+│   ├── shirts_adapted.txt
+│   ├── swim.txt
+│   └── trousers.txt
+├── include/
+│   ├── conversor.h
+│   ├── empacotador.h
+│   ├── genetico.h
+│   ├── grid.h
+│   ├── io.h
+│   └── molde.h
+└── src/
+    ├── conversor.cpp
     ├── empacotador.cpp
+    ├── genetico.cpp
     ├── grid.cpp
-    ├── main.cpp         
-    └── molde.cpp
-
+    ├── io.cpp
+    ├── main.cpp
+    ├── molde.cpp
+    └── ppm2png.cpp
 ```
